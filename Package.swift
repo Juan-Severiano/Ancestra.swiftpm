@@ -20,8 +20,8 @@ let package = Package(
             teamIdentifier: "JX5SC3F52Q",
             displayVersion: "1.0",
             bundleVersion: "1",
-            appIcon: .placeholder(icon: .star),
-            accentColor: .presetColor(.indigo),
+            appIcon: .placeholder(icon: .cloud),
+            accentColor: .presetColor(.brown),
             supportedDeviceFamilies: [
                 .pad,
                 .phone
@@ -32,7 +32,10 @@ let package = Package(
                 .landscapeLeft,
                 .portraitUpsideDown(.when(deviceFamilies: [.pad]))
             ],
-            localizations: ["en"]
+            capabilities: [
+                .fileAccess(.userSelectedFiles, mode: .readOnly)
+            ],
+            appCategory: .education
         )
     ],
     targets: [
@@ -41,5 +44,5 @@ let package = Package(
             path: "."
         )
     ],
-    swiftLanguageVersions: [.v6]
+    swiftLanguageVersions: [.version("6")]
 )
