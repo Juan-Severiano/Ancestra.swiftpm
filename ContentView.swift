@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import TipKit
 
 // MARK: - Tips Definition
@@ -260,11 +261,17 @@ class FamilyTreeViewModel: ObservableObject {
     }
     
     /// Adds the first member (yourself)
-    func addRootMember(name: String, yearBorn: String, bio: String) {
+    func addRootMember(name: String, yearBorn: String, bio: String, photo: UIImage? = nil) {
+        var photoFilename: String?
+        if let photo = photo {
+            photoFilename = DataManager.shared.savePhoto(photo)
+        }
+        
         let member = FamilyMember(
             name: name,
             yearBorn: yearBorn,
             bio: bio,
+            photoFilename: photoFilename,
             generation: 0,
             horizontalIndex: 0
         )
@@ -358,6 +365,14 @@ class FamilyTreeViewModel: ObservableObject {
         showingOnboarding = false
     }
     
+    /// Updates an existing member
+    func updateMember(_ updatedMember: FamilyMember) {
+        if let index = members.firstIndex(where: { $0.id == updatedMember.id }) {
+            members[index] = updatedMember
+            save()
+        }
+    }
+    
     /// Get all connections (parent-child relationships) for drawing lines
     func getConnections() -> [(from: CGPoint, to: CGPoint)] {
         var connections: [(from: CGPoint, to: CGPoint)] = []
@@ -417,13 +432,15 @@ struct ImprovedConnectionPath: Shape {
 
 /// Onboarding screen
 struct OnboardingView: View {
-    let onComplete: (String, String, String) -> Void
+    let onComplete: (String, String, String, UIImage?) -> Void
     let onSkip: () -> Void
     
     @State private var currentPage = 0
     @State private var name = ""
     @State private var yearBorn = ""
     @State private var bio = ""
+    @State private var selectedPhoto: UIImage?
+    @State private var showingImagePicker = false
     
     var body: some View {
         ZStack {
@@ -473,7 +490,7 @@ struct OnboardingView: View {
                     } else {
                         Button("Get Started") {
                             if !name.isEmpty && !yearBorn.isEmpty {
-                                onComplete(name, yearBorn, bio)
+                                onComplete(name, yearBorn, bio, selectedPhoto)
                             }
                         }
                         .font(.system(.body, design: .serif, weight: .semibold))
@@ -494,6 +511,9 @@ struct OnboardingView: View {
             .padding(.top, 80)
         }
         .transition(.opacity)
+        .sheet(isPresented: $showingImagePicker) {
+            ImagePicker(image: $selectedPhoto)
+        }
     }
     
     private var welcomePage: some View {
@@ -554,52 +574,104 @@ struct OnboardingView: View {
                 .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35))
                 .italic()
             
-            VStack(spacing: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Your Name *")
-                        .font(.system(.caption, design: .serif, weight: .medium))
-                        .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3))
+            ScrollView {
+                VStack(spacing: 20) {
+                    // Button to add photo
+                    Button(action: {
+                        showingImagePicker = true
+                    }) {
+                        ZStack {
+                            Circle()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [
+                                            Color(red: 0.9, green: 0.85, blue: 0.75),
+                                            Color(red: 0.85, green: 0.78, blue: 0.68)
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                                .frame(width: 100, height: 100)
+                            
+                            if let photo = selectedPhoto {
+                                Image(uiImage: photo)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 100, height: 100)
+                                    .clipShape(Circle())
+                            } else {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "camera.fill")
+                                        .font(.system(size: 24))
+                                    Text("Add Photo")
+                                        .font(.system(.caption, design: .serif))
+                                }
+                                .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3).opacity(0.6))
+                            }
+                            
+                            Circle()
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [
+                                            Color(red: 0.7, green: 0.6, blue: 0.5),
+                                            Color(red: 0.6, green: 0.5, blue: 0.4)
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 3
+                                )
+                        }
+                    }
+                    .shadow(color: Color.black.opacity(0.2), radius: 6, x: 0, y: 3)
                     
-                    TextField("Enter your name", text: $name)
-                        .font(.system(.body, design: .serif))
-                        .padding()
-                        .background(
-                            RoundedRectangle(cornerRadius: 10)
-                                .fill(Color(red: 0.98, green: 0.95, blue: 0.88))
-                        )
-                }
-                
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Year of Birth *")
-                        .font(.system(.caption, design: .serif, weight: .medium))
-                        .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Your Name *")
+                            .font(.system(.caption, design: .serif, weight: .medium))
+                            .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3))
+                        
+                        TextField("Enter your name", text: $name)
+                            .font(.system(.body, design: .serif))
+                            .padding()
+                            .background(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(Color(red: 0.98, green: 0.95, blue: 0.88))
+                            )
+                    }
                     
-                    TextField("E.g.: 1990", text: $yearBorn)
-                        .font(.system(.body, design: .serif))
-                        .keyboardType(.numberPad)
-                        .padding()
-                        .background(
-                            RoundedRectangle(cornerRadius: 10)
-                                .fill(Color(red: 0.98, green: 0.95, blue: 0.88))
-                        )
-                }
-                
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("About You (Optional)")
-                        .font(.system(.caption, design: .serif, weight: .medium))
-                        .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Year of Birth *")
+                            .font(.system(.caption, design: .serif, weight: .medium))
+                            .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3))
+                        
+                        TextField("E.g.: 1990", text: $yearBorn)
+                            .font(.system(.body, design: .serif))
+                            .keyboardType(.numberPad)
+                            .padding()
+                            .background(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(Color(red: 0.98, green: 0.95, blue: 0.88))
+                            )
+                    }
                     
-                    TextField("A brief description...", text: $bio, axis: .vertical)
-                        .font(.system(.body, design: .serif))
-                        .lineLimit(3...6)
-                        .padding()
-                        .background(
-                            RoundedRectangle(cornerRadius: 10)
-                                .fill(Color(red: 0.98, green: 0.95, blue: 0.88))
-                        )
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("About You (Optional)")
+                            .font(.system(.caption, design: .serif, weight: .medium))
+                            .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3))
+                        
+                        TextField("A brief description...", text: $bio, axis: .vertical)
+                            .font(.system(.body, design: .serif))
+                            .lineLimit(3...6)
+                            .padding()
+                            .background(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(Color(red: 0.98, green: 0.95, blue: 0.88))
+                            )
+                    }
                 }
+                .padding(.horizontal, 40)
             }
-            .padding(.horizontal, 40)
         }
     }
     
@@ -1134,8 +1206,18 @@ struct FamilyNodeView: View {
 /// Full member detail modal
 struct MemberDetailModalView: View {
     let member: FamilyMember
+    let viewModel: FamilyTreeViewModel
     @Environment(\.dismiss) var dismiss
     @State private var memberPhoto: UIImage?
+    
+    // Editing state
+    @State private var isEditing = false
+    @State private var editedName = ""
+    @State private var editedBio = ""
+    @State private var editedYearBorn = ""
+    @State private var editedYearPassed = ""
+    @State private var includeYearPassed = false
+    @State private var showingImagePicker = false
     
     var body: some View {
         NavigationView {
@@ -1193,6 +1275,24 @@ struct MemberDetailModalView: View {
                                 }
                             }
                             
+                            if isEditing {
+                                RoundedRectangle(cornerRadius: 8)
+                                    .fill(Color.black.opacity(0.4))
+                                    .frame(width: 136, height: 136)
+                                    .overlay(
+                                        VStack {
+                                            Image(systemName: "camera.fill")
+                                                .font(.system(size: 30))
+                                            Text("Change")
+                                                .font(.caption)
+                                        }
+                                        .foregroundColor(.white)
+                                    )
+                                    .onTapGesture {
+                                        showingImagePicker = true
+                                    }
+                            }
+                            
                             RoundedRectangle(cornerRadius: 12)
                                 .strokeBorder(
                                     LinearGradient(
@@ -1211,45 +1311,79 @@ struct MemberDetailModalView: View {
                         .padding(.top, 20)
                         
                         // Nome
-                        Text(member.name)
-                            .font(.system(.largeTitle, design: .serif, weight: .bold))
-                            .foregroundColor(Color(red: 0.25, green: 0.2, blue: 0.15))
-                            .multilineTextAlignment(.center)
-                        
-                        Divider()
-                            .background(Color(red: 0.6, green: 0.5, blue: 0.4))
-                            .padding(.horizontal, 40)
-                        
-                        // Lifespan
-                        HStack {
-                            Image(systemName: "calendar")
-                                .foregroundColor(Color(red: 0.6, green: 0.5, blue: 0.4))
-                                .font(.system(size: 20))
-                            Text(member.lifespan)
-                                .font(.system(.title3, design: .serif))
-                                .foregroundColor(Color(red: 0.35, green: 0.3, blue: 0.25))
-                        }
-                        .padding(.horizontal, 40)
-                        
-                        // Biography
-                        if !member.bio.isEmpty {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text("About")
-                                    .font(.system(.headline, design: .serif))
-                                    .foregroundColor(Color(red: 0.3, green: 0.25, blue: 0.2))
+                        if isEditing {
+                            VStack(spacing: 16) {
+                                inputField(title: "Name", text: $editedName, placeholder: "Name")
+                                inputField(title: "Year of Birth", text: $editedYearBorn, placeholder: "Year", keyboardType: .numberPad)
                                 
-                                Text(member.bio)
-                                    .font(.system(.body, design: .serif))
-                                    .foregroundColor(Color(red: 0.3, green: 0.25, blue: 0.2))
-                                    .lineSpacing(6)
+                                Toggle(isOn: $includeYearPassed) {
+                                    Text("Deceased?")
+                                        .font(.system(.body, design: .serif, weight: .medium))
+                                        .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3))
+                                }
+                                .tint(Color(red: 0.6, green: 0.5, blue: 0.4))
+                                
+                                if includeYearPassed {
+                                    inputField(title: "Year of Death", text: $editedYearPassed, placeholder: "Year", keyboardType: .numberPad)
+                                }
+                                
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("About")
+                                        .font(.system(.caption, design: .serif, weight: .medium))
+                                        .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3))
+                                    
+                                    TextField("A brief description...", text: $editedBio, axis: .vertical)
+                                        .font(.system(.body, design: .serif))
+                                        .lineLimit(3...6)
+                                        .padding()
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 10)
+                                                .fill(Color(red: 0.98, green: 0.95, blue: 0.88))
+                                        )
+                                }
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(20)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .fill(Color(red: 0.98, green: 0.95, blue: 0.88))
-                            )
                             .padding(.horizontal, 30)
+                        } else {
+                            Text(member.name)
+                                .font(.system(.largeTitle, design: .serif, weight: .bold))
+                                .foregroundColor(Color(red: 0.25, green: 0.2, blue: 0.15))
+                                .multilineTextAlignment(.center)
+                            
+                            Divider()
+                                .background(Color(red: 0.6, green: 0.5, blue: 0.4))
+                                .padding(.horizontal, 40)
+                            
+                            // Lifespan
+                            HStack {
+                                Image(systemName: "calendar")
+                                    .foregroundColor(Color(red: 0.6, green: 0.5, blue: 0.4))
+                                    .font(.system(size: 20))
+                                Text(member.lifespan)
+                                    .font(.system(.title3, design: .serif))
+                                    .foregroundColor(Color(red: 0.35, green: 0.3, blue: 0.25))
+                            }
+                            .padding(.horizontal, 40)
+                            
+                            // Biography
+                            if !member.bio.isEmpty {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    Text("About")
+                                        .font(.system(.headline, design: .serif))
+                                        .foregroundColor(Color(red: 0.3, green: 0.25, blue: 0.2))
+                                    
+                                    Text(member.bio)
+                                        .font(.system(.body, design: .serif))
+                                        .foregroundColor(Color(red: 0.3, green: 0.25, blue: 0.2))
+                                        .lineSpacing(6)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(20)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(Color(red: 0.98, green: 0.95, blue: 0.88))
+                                )
+                                .padding(.horizontal, 30)
+                            }
                         }
                         
                         Spacer()
@@ -1260,18 +1394,88 @@ struct MemberDetailModalView: View {
             .navigationTitle("Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Close") {
-                        dismiss()
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if isEditing {
+                        Button("Cancel") {
+                            isEditing = false
+                        }
+                        .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35))
                     }
-                    .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35))
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if isEditing {
+                        Button("Save") {
+                            var updatedMember = member
+                            updatedMember.name = editedName
+                            updatedMember.bio = editedBio
+                            updatedMember.yearBorn = editedYearBorn
+                            updatedMember.yearPassed = includeYearPassed && !editedYearPassed.isEmpty ? editedYearPassed : nil
+                            
+                            if let newPhoto = memberPhoto {
+                                // Save new photo
+                                if let newFilename = DataManager.shared.savePhoto(newPhoto) {
+                                    // Optionally delete old photo if needed
+                                    // if let oldFilename = member.photoFilename {
+                                    //     DataManager.shared.deletePhoto(oldFilename)
+                                    // }
+                                    updatedMember.photoFilename = newFilename
+                                }
+                            }
+                            
+                            viewModel.updateMember(updatedMember)
+                            isEditing = false
+                        }
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35))
+                    } else {
+                        Menu {
+                            Button("Edit") {
+                                // Initialize edit state
+                                editedName = member.name
+                                editedBio = member.bio
+                                editedYearBorn = member.yearBorn
+                                editedYearPassed = member.yearPassed ?? ""
+                                includeYearPassed = member.yearPassed != nil
+                                isEditing = true
+                            }
+                            
+                            Button("Close") {
+                                dismiss()
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35))
+                        }
+                    }
                 }
             }
+        }
+        .sheet(isPresented: $showingImagePicker) {
+            ImagePicker(image: $memberPhoto)
         }
         .onAppear {
             if let photoFilename = member.photoFilename {
                 memberPhoto = DataManager.shared.loadPhoto(photoFilename)
             }
+        }
+    }
+    
+    private func inputField(title: String, text: Binding<String>, placeholder: String,
+                            keyboardType: UIKeyboardType = .default) -> some View
+    {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(.caption, design: .serif, weight: .medium))
+                .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3))
+            
+            TextField(placeholder, text: text)
+                .font(.system(.body, design: .serif))
+                .keyboardType(keyboardType)
+                .padding()
+                .background(
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(Color(red: 0.98, green: 0.95, blue: 0.88))
+                )
         }
     }
 }
@@ -1406,8 +1610,8 @@ struct ContentView: View {
             if viewModel.showingOnboarding {
                 // Show onboarding on first launch
                 OnboardingView(
-                    onComplete: { name, year, bio in
-                        viewModel.addRootMember(name: name, yearBorn: year, bio: bio)
+                    onComplete: { name, year, bio, photo in
+                        viewModel.addRootMember(name: name, yearBorn: year, bio: bio, photo: photo)
                         viewModel.completeOnboarding()
                     },
                     onSkip: {
@@ -1425,7 +1629,7 @@ struct ContentView: View {
         .sheet(isPresented: $viewModel.showingDetailModal) {
             // Detail modal (long press)
             if let selectedMember = viewModel.selectedMember {
-                MemberDetailModalView(member: selectedMember)
+                MemberDetailModalView(member: selectedMember, viewModel: viewModel)
             }
         }
         .sheet(isPresented: $viewModel.showingAddMemberSheet) {
