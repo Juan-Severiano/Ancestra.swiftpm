@@ -1,4 +1,5 @@
 import SwiftUI
+import TipKit
 
 @main
 struct MyApp: App {
@@ -6,5 +7,13 @@ struct MyApp: App {
         WindowGroup {
             ContentView()
         }
+    }
+    
+    init() {
+        // Configure TipKit when the app launches
+        try? Tips.configure([
+            .displayFrequency(.immediate),
+            .datastoreLocation(.applicationDefault)
+        ])
     }
 }

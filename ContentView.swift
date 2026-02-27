@@ -1,68 +1,57 @@
 import SwiftUI
+import TipKit
 
-// MARK: - Tips Manager (Custom for iOS 15+ compatibility)
+// MARK: - Tips Definition
 
-@MainActor
-class TipsManager: ObservableObject {
-    @Published var showAddMemberTip = false
-    @Published var showViewDetailsTip = false
-    @Published var showNavigationTip = false
-    
-    private let hasShownAddMemberTipKey = "hasShownAddMemberTip"
-    private let hasShownViewDetailsTipKey = "hasShownViewDetailsTip"
-    private let hasShownNavigationTipKey = "hasShownNavigationTip"
-    
-    init() {
-        // Show tips on first launch
-        showAddMemberTip = !UserDefaults.standard.bool(forKey: hasShownAddMemberTipKey)
-        showViewDetailsTip = !UserDefaults.standard.bool(forKey: hasShownViewDetailsTipKey)
-        showNavigationTip = !UserDefaults.standard.bool(forKey: hasShownNavigationTipKey)
-    }
-    
-    func dismissAddMemberTip() {
-        showAddMemberTip = false
-        UserDefaults.standard.set(true, forKey: hasShownAddMemberTipKey)
-    }
-    
-    func dismissViewDetailsTip() {
-        showViewDetailsTip = false
-        UserDefaults.standard.set(true, forKey: hasShownViewDetailsTipKey)
-    }
-    
-    func dismissNavigationTip() {
-        showNavigationTip = false
-        UserDefaults.standard.set(true, forKey: hasShownNavigationTipKey)
-    }
+struct NavigationTip: Tip {
+    var title: Text { Text("Navigate the Tree") }
+    var message: Text? { Text("Drag to move and pinch to zoom") }
+    var image: Image? { Image(systemName: "arrow.up.and.down.and.arrow.left.and.right") }
 }
 
-// MARK: - Custom Tip View
+struct AddMemberTip: Tip {
+    var title: Text { Text("Add Members") }
+    var message: Text? { Text("Tap a member to see arrows and add relatives") }
+    var image: Image? { Image(systemName: "arrow.up.circle.fill") }
+}
 
-struct CustomTipView: View {
-    let icon: String
-    let title: String
-    let message: String
-    let onDismiss: () -> Void
-    
-    var body: some View {
+struct ViewDetailsTip: Tip {
+    var title: Text { Text("View Details") }
+    var message: Text? { Text("Press and hold to see full biography") }
+    var image: Image? { Image(systemName: "info.circle.fill") }
+}
+
+// MARK: - Custom Tip View Style
+
+struct VintageTipViewStyle: TipViewStyle {
+    func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 24))
-                .foregroundColor(Color(red: 0.6, green: 0.5, blue: 0.4))
+            if let image = configuration.image {
+                image
+                    .font(.system(size: 24))
+                    .foregroundColor(Color(red: 0.6, green: 0.5, blue: 0.4))
+            }
             
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(.subheadline, design: .serif, weight: .semibold))
-                    .foregroundColor(Color(red: 0.3, green: 0.25, blue: 0.2))
+                if let title = configuration.title {
+                    title
+                        .font(.system(.subheadline, design: .serif, weight: .semibold))
+                        .foregroundColor(Color(red: 0.3, green: 0.25, blue: 0.2))
+                }
                 
-                Text(message)
-                    .font(.system(.caption, design: .serif))
-                    .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3))
-                    .fixedSize(horizontal: false, vertical: true)
+                if let message = configuration.message {
+                    message
+                        .font(.system(.caption, design: .serif))
+                        .foregroundColor(Color(red: 0.4, green: 0.35, blue: 0.3))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             
             Spacer()
             
-            Button(action: onDismiss) {
+            Button(action: {
+                configuration.tip.invalidate(reason: .tipClosed)
+            }) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 20))
                     .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35).opacity(0.6))
@@ -257,9 +246,6 @@ class FamilyTreeViewModel: ObservableObject {
     
     // Automatically calculated positions
     var positions: [UUID: CGPoint] = [:]
-    
-    // Tips Manager
-    let tipsManager = TipsManager()
     
     init() {
         let savedMembers = DataManager.shared.load()
@@ -1561,6 +1547,7 @@ struct ContentView: View {
                     .onEnded { value in
                         viewModel.offset.width += value.translation.width
                         viewModel.offset.height += value.translation.height
+                        NavigationTip().invalidate(reason: .actionPerformed)
                     }
             )
             .gesture(
@@ -1573,6 +1560,7 @@ struct ContentView: View {
                         // Clamp scale between reasonable bounds
                         viewModel.scale *= value
                         viewModel.scale = min(max(viewModel.scale, 0.5), 3.0)
+                        NavigationTip().invalidate(reason: .actionPerformed)
                     }
             )
             
@@ -1607,51 +1595,25 @@ struct ContentView: View {
                     .frame(height: 120)
                 
                 // Navigation Tip
-                if viewModel.tipsManager.showNavigationTip {
-                    CustomTipView(
-                        icon: "arrow.up.and.down.and.arrow.left.and.right",
-                        title: "Navigate the Tree",
-                        message: "Drag to move and pinch to zoom",
-                        onDismiss: {
-                            withAnimation {
-                                viewModel.tipsManager.dismissNavigationTip()
-                            }
-                        }
-                    )
+                TipView(NavigationTip())
+                    .tipViewStyle(VintageTipViewStyle())
                     .transition(.move(edge: .top).combined(with: .opacity))
-                }
                 
                 Spacer()
                 
                 // Add Member Tip (appears near bottom)
-                if viewModel.tipsManager.showAddMemberTip && !viewModel.members.isEmpty {
-                    CustomTipView(
-                        icon: "arrow.up.circle.fill",
-                        title: "Add Members",
-                        message: "Tap a member to see arrows and add relatives",
-                        onDismiss: {
-                            withAnimation {
-                                viewModel.tipsManager.dismissAddMemberTip()
-                            }
-                        }
-                    )
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                if !viewModel.members.isEmpty {
+                    TipView(AddMemberTip())
+                        .tipViewStyle(VintageTipViewStyle())
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 
                 // View Details Tip
-                if viewModel.tipsManager.showViewDetailsTip && !viewModel.members.isEmpty {
-                    CustomTipView(
-                        icon: "info.circle.fill",
-                        title: "View Details",
-                        message: "Press and hold to see full biography",
-                        onDismiss: {
-                            withAnimation {
-                                viewModel.tipsManager.dismissViewDetailsTip()
-                            }
-                        }
-                    )
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .padding(.bottom, 20)
+                if !viewModel.members.isEmpty {
+                    TipView(ViewDetailsTip())
+                        .tipViewStyle(VintageTipViewStyle())
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .padding(.bottom, 20)
                 }
             }
         }
@@ -1673,13 +1635,7 @@ struct ContentView: View {
                 // Seleciona o membro para mostrar as setas
                 viewModel.selectedMember = member
                 // Esconde o tip de adicionar membro após o primeiro uso
-                if viewModel.tipsManager.showAddMemberTip {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        withAnimation {
-                            viewModel.tipsManager.dismissAddMemberTip()
-                        }
-                    }
-                }
+                AddMemberTip().invalidate(reason: .actionPerformed)
             }
         }
     }
@@ -1694,13 +1650,7 @@ struct ContentView: View {
         viewModel.showingDetailModal = true
         
         // Esconde o tip de ver detalhes após o primeiro uso
-        if viewModel.tipsManager.showViewDetailsTip {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                withAnimation {
-                    viewModel.tipsManager.dismissViewDetailsTip()
-                }
-            }
-        }
+        ViewDetailsTip().invalidate(reason: .actionPerformed)
     }
     
     private func dismissDetailCard() {
