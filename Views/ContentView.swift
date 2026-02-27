@@ -7,6 +7,9 @@ struct ContentView: View {
     @GestureState private var magnificationAmount: CGFloat = 1.0
     @GestureState private var dragAmount: CGSize = .zero
     @State private var didCenterTree = false
+    @State private var headerScale: CGFloat = 1.0
+    @State private var headerOpacity: Double = 1.0
+    @State private var hasInteracted = false
     
     var body: some View {
         ZStack {
@@ -134,6 +137,14 @@ struct ContentView: View {
                 DragGesture()
                     .updating($dragAmount) { value, state, _ in
                         state = value.translation
+                        
+                        if !hasInteracted {
+                            withAnimation(.easeOut(duration: 0.3)) {
+                                hasInteracted = true
+                                headerScale = 0.7
+                                headerOpacity = 0.8
+                            }
+                        }
                     }
                     .onEnded { value in
                         viewModel.offset.width += value.translation.width
@@ -145,6 +156,14 @@ struct ContentView: View {
                 MagnificationGesture()
                     .updating($magnificationAmount) { value, state, _ in
                         state = value
+                        
+                        if !hasInteracted {
+                            withAnimation(.easeOut(duration: 0.3)) {
+                                hasInteracted = true
+                                headerScale = 0.7
+                                headerOpacity = 0.8
+                            }
+                        }
                     }
                     .onEnded { value in
                         viewModel.scale *= value
@@ -154,28 +173,62 @@ struct ContentView: View {
             )
             
             VStack {
-                Text("Ancestra")
-                    .font(.system(.largeTitle, design: .serif, weight: .bold))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.3, green: 0.25, blue: 0.2),
-                                Color(red: 0.4, green: 0.35, blue: 0.3)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .shadow(color: Color.white.opacity(0.5), radius: 1, x: 0, y: 1)
+                if hasInteracted {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ancestra")
+                                .font(.system(.title3, design: .serif, weight: .bold))
+                                .foregroundStyle(
+                                    LinearGradient(
+                                        colors: [
+                                            Color(red: 0.3, green: 0.25, blue: 0.2),
+                                            Color(red: 0.4, green: 0.35, blue: 0.3)
+                                        ],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                            
+                            Text("Your Family Story")
+                                .font(.system(.caption2, design: .serif, weight: .light))
+                                .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35))
+                                .italic()
+                        }
+                        
+                        Spacer()
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                } else {
+                    VStack(spacing: 4) {
+                        Text("Ancestra")
+                            .font(.system(.largeTitle, design: .serif, weight: .bold))
+                            .foregroundStyle(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.3, green: 0.25, blue: 0.2),
+                                        Color(red: 0.4, green: 0.35, blue: 0.3)
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .shadow(color: Color.white.opacity(0.5), radius: 1, x: 0, y: 1)
+                        
+                        Text("Your Family Story")
+                            .font(.system(.subheadline, design: .serif, weight: .light))
+                            .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35))
+                            .italic()
+                    }
                     .padding(.top, 50)
-                
-                Text("Your Family Story")
-                    .font(.system(.subheadline, design: .serif, weight: .light))
-                    .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35))
-                    .italic()
+                    .transition(.opacity)
+                }
                 
                 Spacer()
             }
+            .allowsHitTesting(false)
+            .animation(.easeInOut(duration: 0.4), value: hasInteracted)
             
             VStack(spacing: 12) {
                 Spacer()
