@@ -1,288 +1,237 @@
 import SwiftUI
-import TipKit
 
 struct ContentView: View {
     @StateObject private var viewModel = FamilyTreeViewModel()
-    
-    @GestureState private var magnificationAmount: CGFloat = 1.0
-    @GestureState private var dragAmount: CGSize = .zero
-    @State private var didCenterTree = false
-    @State private var headerScale: CGFloat = 1.0
-    @State private var headerOpacity: Double = 1.0
-    @State private var hasInteracted = false
-    
+    @State private var selectedMember: FamilyMember?
+    @State private var focusedMember: FamilyMember?
+    @State private var editor: EditorContext?
+    @State private var showingPeople = false
+    @State private var showingAbout = false
+    @State private var query = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private struct EditorContext: Identifiable {
+        let id = UUID()
+        var relative: FamilyMember?
+        var relation: RelationType?
+        var title: String { relation?.title ?? String(localized: "Start my tree") }
+    }
+
+    private var filteredMembers: [FamilyMember] {
+        viewModel.members.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     var body: some View {
-        ZStack {
+        Group {
             if viewModel.showingOnboarding {
-                OnboardingView(
-                    onComplete: { name, year, bio, photo in
-                        viewModel.addRootMember(name: name, yearBorn: year, bio: bio, photo: photo)
-                        viewModel.completeOnboarding()
-                    },
-                    onSkip: {
-                        viewModel.completeOnboarding()
-                    }
-                )
-            } else if viewModel.members.isEmpty {
-                emptyStateView
+                OnboardingView(onStart: { editor = EditorContext() }, onSkip: viewModel.completeOnboarding)
             } else {
-                mainTreeView
-            }
-        }
-        .sheet(isPresented: $viewModel.showingDetailModal) {
-            if let selectedMember = viewModel.selectedMember {
-                MemberDetailModalView(member: selectedMember, viewModel: viewModel)
-            }
-        }
-        .sheet(isPresented: $viewModel.showingAddMemberSheet) {
-            if let context = viewModel.addMemberContext,
-               let member = viewModel.members.first(where: { $0.id == context.memberId })
-            {
-                AddMemberSheet(relationType: context.relationType) { name, yearBorn, yearPassed, bio, photo in
-                    viewModel.addMember(
-                        name: name,
-                        yearBorn: yearBorn,
-                        yearPassed: yearPassed,
-                        bio: bio,
-                        photo: photo,
-                        relatedTo: member,
-                        relationType: context.relationType
-                    )
-                }
-            }
-        }
-    }
-    
-    private var emptyStateView: some View {
-        ZStack {
-            VintageBackgroundView()
-            VStack(spacing: 30) {
-                Image(systemName: "person.crop.circle.badge.plus")
-                    .font(.system(size: 80))
-                    .foregroundColor(Color(red: 0.6, green: 0.5, blue: 0.4))
-                Text("Start Your Tree")
-                    .font(.system(.largeTitle, design: .serif, weight: .bold))
-                    .foregroundColor(Color(red: 0.3, green: 0.25, blue: 0.2))
-                Text("Tap to add yourself")
-                    .font(.system(.body, design: .serif))
-                    .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35))
-            }
-        }
-    }
-    
-    private var mainTreeView: some View {
-        ZStack {
-            VintageBackgroundView()
-            
-            GeometryReader { geometry in
                 ZStack {
-                    ConnectionLinesView(
-                        connections: viewModel.getConnections(),
-                        scale: viewModel.scale * magnificationAmount,
-                        offset: CGSize(
-                            width: viewModel.offset.width + dragAmount.width,
-                            height: viewModel.offset.height + dragAmount.height
-                        )
-                    )
-                    .offset(
-                        x: viewModel.offset.width + dragAmount.width,
-                        y: viewModel.offset.height + dragAmount.height
-                    )
-                    .scaleEffect(viewModel.scale * magnificationAmount)
-                    
-                    ForEach(viewModel.members) { member in
-                        if let position = viewModel.positions[member.id] {
-                            FamilyNodeView(
-                                member: member,
-                                isSelected: viewModel.selectedMember?.id == member.id,
-                                viewModel: viewModel
-                            )
-                            .position(position)
-                            .offset(
-                                x: viewModel.offset.width + dragAmount.width,
-                                y: viewModel.offset.height + dragAmount.height
-                            )
-                            .scaleEffect(viewModel.scale * magnificationAmount)
-                            .onTapGesture {
-                                handleNodeTap(member)
-                            }
-                            .onLongPressGesture(minimumDuration: 0.5) {
-                                handleNodeLongPress(member)
-                            }
+                    if viewModel.members.isEmpty { emptyState }
+                    else {
+                        TreeCanvasView(viewModel: viewModel, selectedID: focusedMember?.id) { person in
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { focusedMember = person }
                         }
                     }
                 }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
-                .onAppear {
-                    if !didCenterTree {
-                        let positions = viewModel.positions.values
-                        if !positions.isEmpty {
-                            let minX = positions.map { $0.x }.min() ?? 0
-                            let maxX = positions.map { $0.x }.max() ?? 0
-                            let minY = positions.map { $0.y }.min() ?? 0
-                            let maxY = positions.map { $0.y }.max() ?? 0
-                            let treeCenter = CGPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2)
-                            let canvasCenter = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
-                            viewModel.offset = CGSize(
-                                width: canvasCenter.x - treeCenter.x,
-                                height: canvasCenter.y - treeCenter.y
-                            )
-                        }
-                        didCenterTree = true
+                .overlay(alignment: .top) { floatingTools }
+                .overlay(alignment: .bottom) {
+                    if let person = focusedMember, let current = viewModel.members.first(where: { $0.id == person.id }) {
+                        branchActions(for: current).padding(16)
                     }
                 }
+                .background(AncestraStyle.background)
             }
-            .gesture(
-                DragGesture()
-                    .updating($dragAmount) { value, state, _ in
-                        state = value.translation
-                        
-                        if !hasInteracted {
-                            withAnimation(.easeOut(duration: 0.3)) {
-                                hasInteracted = true
-                                headerScale = 0.7
-                                headerOpacity = 0.8
-                            }
-                        }
-                    }
-                    .onEnded { value in
-                        viewModel.offset.width += value.translation.width
-                        viewModel.offset.height += value.translation.height
-                        NavigationTip().invalidate(reason: .actionPerformed)
-                    }
-            )
-            .gesture(
-                MagnificationGesture()
-                    .updating($magnificationAmount) { value, state, _ in
-                        state = value
-                        
-                        if !hasInteracted {
-                            withAnimation(.easeOut(duration: 0.3)) {
-                                hasInteracted = true
-                                headerScale = 0.7
-                                headerOpacity = 0.8
-                            }
-                        }
-                    }
-                    .onEnded { value in
-                        viewModel.scale *= value
-                        viewModel.scale = min(max(viewModel.scale, 0.5), 3.0)
-                        NavigationTip().invalidate(reason: .actionPerformed)
-                    }
-            )
-            
-            VStack {
-                if hasInteracted {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Ancestra")
-                                .font(.system(.title3, design: .serif, weight: .bold))
-                                .foregroundStyle(
-                                    LinearGradient(
-                                        colors: [
-                                            Color(red: 0.3, green: 0.25, blue: 0.2),
-                                            Color(red: 0.4, green: 0.35, blue: 0.3)
-                                        ],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
-                            
-                            Text("Your Family Story")
-                                .font(.system(.caption2, design: .serif, weight: .light))
-                                .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35))
-                                .italic()
-                        }
-                        
-                        Spacer()
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+        }
+        .foregroundStyle(AncestraStyle.ink)
+        .sheet(item: $editor) { context in
+            MemberEditorSheet(title: context.title) { draft, photo in
+                let saved = viewModel.saveDraft(draft, photo: photo, relatedTo: context.relative, relation: context.relation)
+                if saved {
+                    viewModel.completeOnboarding()
+                    focusedMember = nil
+                }
+                return saved
+            }
+        }
+        .sheet(item: $selectedMember, onDismiss: {
+            if let (id, relation) = viewModel.pendingRelation,
+               let relative = viewModel.members.first(where: { $0.id == id }) {
+                viewModel.pendingRelation = nil
+                editor = EditorContext(relative: relative, relation: relation)
+            }
+            if let person = focusedMember, !viewModel.members.contains(where: { $0.id == person.id }) { focusedMember = nil }
+        }) { member in
+            MemberDetailModalView(member: member, viewModel: viewModel)
+        }
+        .sheet(isPresented: $showingAbout) { AboutView() }
+        .sheet(isPresented: $showingPeople) { peopleSheet }
+    }
+
+    private var floatingTools: some View {
+        HStack(spacing: 12) {
+            Label("Ancestra", systemImage: "leaf")
+                .labelStyle(dynamicTypeSize.isAccessibilitySize ? BrandLabelStyle.icon : BrandLabelStyle.full)
+                .font(AncestraStyle.title(.title2))
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(.regularMaterial, in: Capsule())
+            Spacer(minLength: 0)
+            Button { showingPeople = true } label: {
+                Image(systemName: "magnifyingglass").font(.body.weight(.medium)).frame(width: 48, height: 48)
+            }
+            .accessibilityLabel("Find a person")
+            .background(.regularMaterial, in: Circle())
+            Button { showingAbout = true } label: {
+                Image(systemName: "ellipsis").font(.body.weight(.medium)).frame(width: 48, height: 48)
+            }
+            .accessibilityLabel("About Ancestra and privacy")
+            .background(.regularMaterial, in: Circle())
+        }.padding(.horizontal, 20).padding(.top, 12)
+    }
+
+    private func branchActions(for person: FamilyMember) -> some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(person.name).font(AncestraStyle.title(.headline)).lineLimit(2)
+                    Button("Read their story") { selectedMember = person }.font(.subheadline)
+                }
+                Spacer(minLength: 8)
+                Button { focusedMember = nil } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(width: 44, height: 44)
+                }.accessibilityLabel("Close person actions")
+            }
+            HStack(alignment: .top, spacing: 12) {
+                relationAction(.parent, title: "Parents", person: person)
+                relationAction(.sibling, title: "Siblings", person: person)
+                relationAction(.child, title: "Children", person: person)
+            }
+        }
+        .padding(20).frame(maxWidth: 480)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28))
+        .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(AncestraStyle.line.opacity(0.4)))
+        .transition(.opacity)
+    }
+
+    private func relationAction(_ relation: RelationType, title: LocalizedStringKey, person: FamilyMember) -> some View {
+        Button { editor = EditorContext(relative: person, relation: relation) } label: {
+            VStack(spacing: 8) {
+                Image(systemName: relation.symbol).font(.title3)
+                Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+                Image(systemName: "plus").font(.caption.weight(.semibold))
+            }.frame(maxWidth: .infinity, minHeight: 76)
+                .padding(.vertical, 12)
+                .background(AncestraStyle.softAccent, in: RoundedRectangle(cornerRadius: 18))
+        }.accessibilityLabel(relation.title)
+    }
+
+    private var emptyState: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                FamilyIllustration()
+                Text("Every tree starts with a name.")
+                    .font(AncestraStyle.title(.title)).multilineTextAlignment(.center)
+                Button { editor = EditorContext() } label: {
+                    Label("Add the first person", systemImage: "plus")
+                }.buttonStyle(PrimaryButtonStyle())
+            }.frame(maxWidth: 400).padding(24).padding(.top, 100).frame(maxWidth: .infinity)
+        }.background(AncestraStyle.background)
+    }
+
+    private var peopleSheet: some View {
+        NavigationStack {
+            List {
+                if filteredMembers.isEmpty {
+                    ContentUnavailableView.search(text: query)
                 } else {
-                    VStack(spacing: 4) {
-                        Text("Ancestra")
-                            .font(.system(.largeTitle, design: .serif, weight: .bold))
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 0.3, green: 0.25, blue: 0.2),
-                                        Color(red: 0.4, green: 0.35, blue: 0.3)
-                                    ],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                            .shadow(color: Color.white.opacity(0.5), radius: 1, x: 0, y: 1)
-                        
-                        Text("Your Family Story")
-                            .font(.system(.subheadline, design: .serif, weight: .light))
-                            .foregroundColor(Color(red: 0.5, green: 0.4, blue: 0.35))
-                            .italic()
+                    ForEach(filteredMembers) { member in
+                        Button {
+                            focusedMember = member
+                            showingPeople = false
+                        } label: {
+                            HStack(spacing: 16) {
+                                MemberAvatar(name: member.name, filename: member.photoFilename, size: 52)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(member.name).font(.headline).foregroundStyle(AncestraStyle.ink)
+                                    Text(member.lifespan).font(.subheadline).foregroundStyle(AncestraStyle.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "arrow.up.left").font(.caption).foregroundStyle(AncestraStyle.secondary)
+                            }.padding(.vertical, 8).contentShape(Rectangle())
+                        }.listRowBackground(AncestraStyle.surface)
                     }
-                    .padding(.top, 50)
-                    .transition(.opacity)
-                }
-                
-                Spacer()
-            }
-            .allowsHitTesting(false)
-            .animation(.easeInOut(duration: 0.4), value: hasInteracted)
-            
-            VStack(spacing: 12) {
-                Spacer()
-                    .frame(height: 120)
-                
-                TipView(NavigationTip())
-                    .tipViewStyle(VintageTipViewStyle())
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                
-                Spacer()
-                
-                if !viewModel.members.isEmpty {
-                    TipView(AddMemberTip())
-                        .tipViewStyle(VintageTipViewStyle())
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                
-                if !viewModel.members.isEmpty {
-                    TipView(ViewDetailsTip())
-                        .tipViewStyle(VintageTipViewStyle())
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                        .padding(.bottom, 20)
                 }
             }
-        }
+            .navigationTitle("Find a person").navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, prompt: "Find a person")
+            .scrollContentBackground(.hidden).background(AncestraStyle.background)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingPeople = false } } }
+        }.tint(AncestraStyle.accent)
     }
-    
-    private func handleNodeTap(_ member: FamilyMember) {
-        let impact = UIImpactFeedbackGenerator(style: .light)
-        impact.impactOccurred()
-        
-        withAnimation(.easeInOut(duration: 0.3)) {
-            if viewModel.selectedMember?.id == member.id {
-                viewModel.selectedMember = nil
-            } else {
-                viewModel.selectedMember = member
-                AddMemberTip().invalidate(reason: .actionPerformed)
+}
+
+private enum BrandLabelStyle: LabelStyle {
+    case icon, full
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon
+            if self == .full { configuration.title }
+        }.accessibilityLabel("Ancestra")
+    }
+}
+private struct AboutView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingLicense = false
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Label("Ancestra", systemImage: "leaf").font(AncestraStyle.title(.title))
+                    Text("A place to keep your family connected, across generations.")
+                }
+                Section("Privacy") {
+                    Label("Stored on your device", systemImage: "lock")
+                    Text("Names, dates, stories and chosen photos are saved locally. Ancestra has no account, advertising or tracking, and does not send your family information to a server.")
+                    Text("Your device backup may include this information, depending on your Apple settings. Removing the app also removes its local data.")
+                    Link(destination: URL(string: "https://juansev.dev/ancestra/privacy")!) {
+                        Label("Read privacy policy", systemImage: "hand.raised")
+                    }
+                }
+                Section("Support") {
+                    Link(destination: URL(string: "https://juansev.dev/ancestra/support")!) {
+                        Label("Get help with Ancestra", systemImage: "questionmark.circle")
+                    }
+                }
+                Section("Explore your tree") {
+                    Text("Tap a portrait to add a relative or open their story. Drag to explore, pinch to zoom, and use the search button to find a person.")
+                }
+                Section("Typography") {
+                    Text("Fraunces by Undercase Type. SIL Open Font License 1.1.")
+                    Button("Font license") { showingLicense = true }
+                }
+                Section { Text("Version 1.0").foregroundStyle(AncestraStyle.secondary) }
             }
-        }
+            .scrollContentBackground(.hidden).background(AncestraStyle.background)
+            .navigationTitle("About Ancestra").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $showingLicense) {
+                NavigationStack {
+                    ScrollView {
+                        Text(fontLicense)
+                            .font(.footnote).textSelection(.enabled).padding(24)
+                    }
+                    .navigationTitle("Font license").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingLicense = false } } }
+                }
+            }
+        }.tint(AncestraStyle.accent)
     }
-    
-    private func handleNodeLongPress(_ member: FamilyMember) {
-        let impact = UIImpactFeedbackGenerator(style: .medium)
-        impact.impactOccurred()
-        
-        viewModel.selectedMember = member
-        viewModel.showingDetailModal = true
-        
-        ViewDetailsTip().invalidate(reason: .actionPerformed)
-    }
-    
-    private func dismissDetailCard() {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            viewModel.selectedMember = nil
-        }
+
+    private var fontLicense: String {
+        guard let url = Bundle.main.url(forResource: "OFL", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return "SIL Open Font License 1.1" }
+        return text
     }
 }
