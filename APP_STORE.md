@@ -64,7 +64,7 @@ No login or special access is required. Choose Start my tree and save a name; da
 - [ ] Check VoiceOver, hardware keyboard navigation and the supported minimum iOS version on appropriate devices.
 - [ ] Complete photo selection/save validation on a physical device, including an iCloud image.
 - [x] Verify production support/privacy URLs and language switching.
-- [ ] Confirm App Store Connect app record and bundle identifier availability.
+- [x] Confirm App Store Connect app record and bundle identifier availability.
 - [ ] Review pricing, distribution countries, age-rating answers, content rights and export-compliance answers with the account owner.
 - [x] Create and validate a signed archive with the correct distribution profile.
 - [ ] Upload to TestFlight, install and test the uploaded build.
@@ -83,3 +83,5 @@ No App Store Connect upload or review submission is performed by running the che
 ## Distribution preparation
 
 A signed Release archive and an App Store Connect export were generated locally with Xcode 27.2 for version 1.0, build 1. The export options are in `Tools/ExportOptions.appstore.plist`. Upload, processing and store configuration must be verified separately in App Store Connect.
+
+Use `./Tools/archive.sh /absolute/path/Ancestra.xcarchive` for distribution archives. The app playground linker can otherwise record the minimum OS as the SDK version, which App Store Connect rejects. The script passes the installed SDK version at link time, verifies the executable records that SDK and a minimum of iOS 17, and verifies the code signature. It does not upload the archive.
