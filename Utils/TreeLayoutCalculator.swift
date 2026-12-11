@@ -11,7 +11,7 @@ class TreeLayoutCalculator {
         }
         
         let verticalSpacing: CGFloat = 280
-        let horizontalSpacing: CGFloat = 180
+        let horizontalSpacing: CGFloat = 204
         
         for (generation, membersInGen) in generations {
             let sortedMembers = membersInGen.sorted { $0.horizontalIndex < $1.horizontalIndex }

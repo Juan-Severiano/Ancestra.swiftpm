@@ -9,6 +9,7 @@ import AppleProductTypes
 
 let package = Package(
     name: "Ancestra",
+    defaultLocalization: "en",
     platforms: [
         .iOS("17.0")
     ],
@@ -20,7 +21,7 @@ let package = Package(
             teamIdentifier: "JX5SC3F52Q",
             displayVersion: "1.0",
             bundleVersion: "1",
-            appIcon: .placeholder(icon: .cloud),
+            appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.brown),
             supportedDeviceFamilies: [
                 .pad,
@@ -32,16 +33,20 @@ let package = Package(
                 .landscapeLeft,
                 .portraitUpsideDown(.when(deviceFamilies: [.pad]))
             ],
-            capabilities: [
-                .fileAccess(.userSelectedFiles, mode: .readOnly)
-            ],
             appCategory: .education
         )
     ],
     targets: [
         .executableTarget(
             name: "AppModule",
-            path: "."
+            path: ".",
+            exclude: ["Tests", "Tools", "Docs", "README.md", "APP_STORE.md"],
+            resources: [
+                .process("Resources/Fonts"),
+                .process("Resources/en.lproj"),
+                .process("Resources/pt-BR.lproj"),
+                .process("Resources/PrivacyInfo.xcprivacy")
+            ]
         )
     ],
     swiftLanguageVersions: [.version("6")]
